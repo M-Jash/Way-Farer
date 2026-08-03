@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wayfarer — AI Itinerary Planner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+
+<style>
+/* Shared Styles & Theme */
+:root{
+  --sky-top: #F8D2D6; --sky-mid: #E0AECE; --sky-low: #A386C6; --sky-deep: #5B4E8C;
+  --mtn-far: #7767AC; --mtn-near: #453A6B; --mtn-deep: #2E2650;
+  --foliage: #17322B; --foliage-2: #0D211C; --water: #3A2F5E;
+  --gold: #F3A94E; --gold-soft: #FFD9A0; --rose: #E88CA0;
+  --cream: #FBF2E7; --cream-2: #F3E4D0; --ink: #241D33;
+  --ink-soft: rgba(36,29,51,.62); --ink-faint: rgba(36,29,51,.42);
+  --on-dark: #FBF2E7; --on-dark-soft: rgba(251,242,231,.78); --on-dark-faint: rgba(251,242,231,.5);
+  --font-display: 'Poppins', sans-serif; --font-body: 'Inter', sans-serif; --font-mono: 'JetBrains Mono', monospace;
+  --ease: cubic-bezier(.22,.68,0,1); --radius-lg: 28px; --radius-md: 16px; --radius-sm: 12px;
+}
+*{ box-sizing:border-box; }
+html, body{ height:100%; margin:0; min-height:100vh; font-family:var(--font-body); color:var(--ink); background:var(--sky-deep); overflow-x:hidden; }
+img,svg{ display:block; max-width:100%; }
+a{ color:inherit; text-decoration:none; }
+button{ font-family:inherit; cursor:pointer; }
+input, select{ font-family:inherit; }
+h1,h2,h3,h4{ font-family:var(--font-display); margin:0; }
+p{ margin:0; }
+
+.stage{ position:fixed; inset:0; overflow:hidden; z-index:0; }
+.scene{ position:absolute; inset:0; opacity:0; transform:scale(1.05); transition:opacity 1.3s var(--ease), transform 7s linear; }
+.scene.is-active{ opacity:1; transform:scale(1); }
+.scene__sky{ position:absolute; inset:0; }
+.scene__moon{ position:absolute; border-radius:50%; background:radial-gradient(circle at 35% 35%, var(--gold-soft), var(--gold) 60%, transparent 72%); filter:blur(.5px); }
+.scene__vignette{ position:absolute; inset:0; background:linear-gradient(180deg, rgba(20,12,32,.15) 0%, rgba(20,12,32,.25) 55%, rgba(20,12,32,.65) 100%); }
+
+.scene--kyoto .scene__sky{ background:linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 42%, var(--sky-low) 72%, var(--sky-deep) 100%); }
+.scene--kyoto .scene__moon{ width:120px; height:120px; top:9%; right:14%; opacity:.9; }
+.scene--kyoto .m-layer--far{ height:46%; background:var(--mtn-far); opacity:.55; clip-path:polygon(0 100%,0 62%,14% 40%,30% 58%,46% 30%,60% 55%,78% 34%,100% 52%,100% 100%); }
+.pagoda-hill{ position:absolute; left:8%; bottom:20%; width:34%; height:46%; }
+.pagoda-hill__mound{ position:absolute; left:-10%; right:-10%; bottom:0; height:38%; background:var(--foliage); border-radius:50% 50% 0 0 / 100% 100% 0 0; }
+.pagoda{ position:absolute; left:30%; bottom:32%; width:42%; }
+.pagoda__tier{ position:absolute; left:50%; background:var(--mtn-deep); }
+.pagoda__tier.t1{ bottom:0; width:100%; height:16px; transform:translateX(-50%); clip-path:polygon(0 100%,8% 0,92% 0,100% 100%); }
+.pagoda__tier.t2{ bottom:16px; width:78%; height:14px; transform:translateX(-50%); clip-path:polygon(0 100%,10% 0,90% 0,100% 100%); }
+.pagoda__spire{ position:absolute; left:50%; bottom:38px; width:2px; height:20px; background:var(--mtn-deep); transform:translateX(-50%); }
+
+.petal-field{ position:absolute; inset:0; z-index:1; pointer-events:none; }
+.petal{ position:absolute; top:-6%; width:8px; height:8px; border-radius:60% 40% 60% 40%; background:var(--rose); opacity:.75; animation:petalFall linear infinite; }
+@keyframes petalFall{ 0%{ transform:translate(0,0) rotate(0deg); opacity:0; } 8%{ opacity:.8; } 92%{ opacity:.6; } 100%{ transform:translate(var(--drift,40px), 112vh) rotate(300deg); opacity:0; } }
+
+.topbar{ position:fixed; top:0; left:0; right:0; z-index:50; display:flex; align-items:center; justify-content:space-between; padding:24px 44px; background:linear-gradient(180deg, rgba(20,10,35,0.4) 0%, transparent 100%); backdrop-filter: blur(8px); }
+.brand{ font-family:var(--font-display); font-weight:800; font-size:24px; color:var(--on-dark); letter-spacing:.02em; display:flex; align-items:center; gap:2px; }
+.brand span{ color:var(--gold); }
+.topbar__aside{ display:flex; align-items:center; gap:14px; }
+.topbar__text{ font-size:14px; color:var(--on-dark-soft); }
+
+.pill-btn--outline{ background:transparent; color:var(--cream); border:1px solid rgba(251,242,231,.4); padding:10px 22px; border-radius:100px; font-size:13.5px; font-weight:700; transition:background .2s; }
+.pill-btn--outline:hover{ background:rgba(251,242,231,.15); color:#fff; }
+
+.planner-wrap{ max-width:1400px; margin:0 auto; padding:110px 4vw 60px; position:relative; z-index:10; }
+.planner-hero{ margin-bottom:32px; color:var(--cream); }
+.planner-hero__tag{ display:inline-flex; align-items:center; gap:8px; font-family:var(--font-mono); font-size:12px; letter-spacing:.12em; color:var(--gold-soft); text-transform:uppercase; margin-bottom:8px; }
+.planner-hero h1{ font-size:clamp(32px, 5vw, 54px); font-weight:800; letter-spacing:-.02em; line-height:1.1; }
+.planner-hero p{ font-size:15px; color:var(--on-dark-soft); max-width:620px; margin-top:10px; line-height:1.6; }
+
+.planner-grid{ display:grid; grid-template-columns:340px 1fr 420px; gap:24px; align-items:start; }
+.glass-panel{ background:rgba(251,242,231,.92); backdrop-filter:blur(20px); border:1px solid rgba(251,242,231,.6); border-radius:var(--radius-lg); padding:28px 24px; box-shadow:0 30px 60px rgba(15,8,28,.35); }
+
+.planner-form-title{ font-size:20px; font-weight:700; color:var(--ink); margin-bottom:6px; display:flex; align-items:center; gap:8px; }
+.planner-form-sub{ font-size:13px; color:var(--ink-soft); margin-bottom:22px; }
+
+.field{ margin-bottom:16px; }
+.field label{ display:block; font-size:12.5px; font-weight:600; color:var(--ink-soft); margin-bottom:7px; }
+.field input, .field select{ width:100%; padding:13px 16px; border-radius:12px; border:1px solid rgba(36,29,51,.14); background:#fff; font-size:14.5px; color:var(--ink); outline:none; }
+
+.btn-primary{ width:100%; padding:14px; border:none; border-radius:100px; background:var(--ink); color:var(--cream); font-weight:700; font-size:15px; display:flex; align-items:center; justify-content:center; gap:8px; transition:transform .3s var(--ease), background .25s; }
+.btn-primary:hover{ background:#3a2f52; transform:translateY(-2px); }
+
+.results-header{ display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; padding-bottom:16px; border-bottom:1px solid rgba(36,29,51,.12); }
+.results-header h2{ font-size:22px; color:var(--ink); font-weight:700; }
+.results-header .badge{ font-family:var(--font-mono); font-size:11px; font-weight:700; background:var(--ink); color:var(--gold-soft); padding:6px 14px; border-radius:100px; }
+
+.itinerary-list{ display:flex; flex-direction:column; gap:18px; max-height:550px; overflow-y:auto; padding-right:6px; }
+.day-card{ background:#fff; border-radius:var(--radius-md); border:1px solid rgba(36,29,51,.08); padding:20px; transition:transform .2s; }
+.day-card:hover{ transform:translateY(-2px); }
+.day-card__header{ display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; }
+.day-card__title{ font-size:15px; font-weight:700; color:var(--ink); display:flex; align-items:center; gap:8px; }
+.day-card__pill{ font-family:var(--font-mono); font-size:11px; font-weight:600; color:var(--rose); background:rgba(232,140,160,.15); padding:4px 10px; border-radius:6px; }
+.day-card__slots{ display:flex; flex-direction:column; gap:10px; margin-top:12px; }
+.slot-item{ font-size:13px; color:var(--ink-soft); display:flex; gap:10px; line-height:1.5; cursor:pointer; padding:6px; border-radius:6px; transition:background 0.2s; }
+.slot-item:hover{ background: rgba(243,169,78,0.15); }
+.slot-item strong{ color:var(--ink); font-weight:600; min-width:70px; }
+
+.empty-state{ text-align:center; padding:50px 20px; color:var(--ink-soft); }
+.empty-state svg{ margin:0 auto 16px; opacity:.4; }
+
+#mapContainer {
+  width: 100%;
+  height: 520px;
+  border-radius: var(--radius-md);
+  position: relative;
+  z-index: 10;
+  overflow: hidden;
+}
+
+#mapPlaceholder {
+  position: absolute;
+  inset: 0;
+  z-index: 500;
+  background: rgba(23, 15, 41, 0.94);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  color: var(--on-dark);
+}
+
+@media (max-width:1200px){
+  .planner-grid{ grid-template-columns:1fr; }
+  .topbar{ padding:18px 20px; }
+  #mapContainer { height: 380px; }
+}
+</style>
+</head>
+<body>
+
+<div class="stage" aria-hidden="true">
+  <div class="scene scene--kyoto is-active">
+    <div class="scene__sky"></div>
+    <div class="scene__moon"></div>
+    <div class="pagoda-hill"><div class="pagoda-hill__mound"></div></div>
+    <div class="pagoda">
+      <div class="pagoda__tier t1"></div>
+      <div class="pagoda__tier t2"></div>
+      <div class="pagoda__spire"></div>
+    </div>
+    <div class="scene__vignette"></div>
+  </div>
+  <div class="petal-field" id="petalField"></div>
+</div>
+
+<header class="topbar">
+  <a class="brand" href="planner.html">Wayfarer<span>.</span></a>
+  <div class="topbar__aside">
+    <span class="topbar__text">Logged in as <strong id="userDisplay">Explorer</strong></span>
+    <button class="pill-btn pill-btn--outline" onclick="showJournal()" >My Journal</button>
+    <button class="pill-btn pill-btn--outline" onclick="signOut()">Sign Out</button>
+  </div>
+</header>
+
+<main class="planner-wrap">
+  <div class="planner-hero">
+    <div class="planner-hero__tag">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M12 2L15 9L22 12L15 15L12 22L9 15L2 12L9 9L12 2Z" fill="currentColor"/></svg>
+      AI Frontier Co-Pilot
+    </div>
+    <h1>Design Your Next Journey</h1>
+    <p>Tailor your ideal trip across quiet shrines, ancient trails, and scenic vistas. Customize your preferences below to build a dynamic itinerary.</p>
+  </div>
+
+  <div class="planner-grid">
+    <div class="glass-panel">
+      <h2 class="planner-form-title">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" stroke="var(--ink)" stroke-width="2" stroke-linecap="round"/></svg>
+        Trip Preferences
+      </h2>
+      <p class="planner-form-sub">Specify your destination & pacing</p>
+
+      <form onsubmit="generateItinerary(event)">
+        <div class="field">
+          <label for="planDest">Destination</label>
+          <input type="text" id="planDest" placeholder="e.g. Kyoto, Japan or Bali" required value="Kyoto, Japan" />
+        </div>
+
+        <div class="field">
+          <label for="planDays">Duration (Days)</label>
+          <select id="planDays">
+            <option value="1">1 Day</option>
+            <option value="2">2 Days</option>
+            <option value="3" selected>3 Days</option>
+            <option value="5">5 Days</option>
+            <option value="7">7 Days</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="planBudget">Budget Style</label>
+          <select id="planBudget">
+            <option value="Balanced Explorer">Balanced ($$)</option>
+            <option value="Backpacker / Slow Travel">Backpacker ($)</option>
+            <option value="Luxury & Onsens">Luxury & Retreats ($$$)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="planStyle">Travel Style</label>
+          <select id="planStyle">
+            <option value="Nature & Shrines">Nature & Ancient Shrines</option>
+            <option value="Culinary & Local Markets">Culinary & Local Markets</option>
+            <option value="Culture & Heritage Trails">Culture & Heritage Trails</option>
+            <option value="Modern & Hidden Gems">Modern City & Hidden Gems</option>
+          </select>
+        </div>
+
+        <button type="submit" id="submitBtn" class="btn-primary" style="margin-top:10px;">
+          Generate Itinerary ✨
+        </button>
+      </form>
+    </div>
+
+    <div class="glass-panel">
+      <div class="results-header">
+        <div>
+          <h2 id="resultHeading">Select options & generate</h2>
+          <p class="planner-form-sub" id="resultSub" style="margin:0;">Your customized itinerary will appear here.</p>
+        </div>
+        <span class="badge" id="resultBadge">Ready</span>
+      </div>
+
+      <div id="itineraryContainer" class="itinerary-list">
+        <div class="empty-state">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" stroke="currentColor" stroke-width="1.5"/></svg>
+          <p>Click <strong>"Generate Itinerary"</strong> to build your day-by-day travel route with AI.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="glass-panel">
+      <h2 class="planner-form-title" style="margin-bottom: 12px; font-size: 18px;">
+        📍 Interactive Destination Map
+      </h2>
+      <div id="mapContainer">
+        <div id="mapPlaceholder">
+          <span style="font-size: 38px; margin-bottom: 12px;">✈️</span>
+          <h4 style="color: var(--gold); margin-bottom: 8px; font-size: 18px;">Plane is Not Ready Yet</h4>
+          <p style="font-size: 13px; color: var(--on-dark-soft); max-width: 260px; line-height: 1.5;">
+            Fill in your destination on the left and click <b>Generate Itinerary</b> to load interactive map pins.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+ <div id="journalOverlay" style="display:none; position:fixed; inset:0; background:rgba(20,10,35,0.4); z-index:998; backdrop-filter:blur(3px); transition: opacity 0.3s;" onclick="hideJournal()"></div>
+
+  <div id="journalSidebar" style="position:fixed; top:0; right:-420px; width:100%; max-width:400px; height:100vh; background:rgba(251,242,231,.95); backdrop-filter:blur(24px); border-left:1px solid rgba(251,242,231,.6); z-index:999; box-shadow:-20px 0 60px rgba(15,8,28,.2); transition:right 0.4s var(--ease); display:flex; flex-direction:column;">
+    
+    <div style="padding: 32px 32px 24px; border-bottom: 1px solid rgba(36,29,51,.08); display:flex; justify-content:space-between; align-items:center;">
+      <div>
+        <br>
+        <br><br><br>
+        <h2 class="planner-form-title" style="margin-bottom: 4px; font-size: 22px;">🌍 My Journal</h2>
+        <p class="planner-form-sub" style="margin:0;">Your conquered destinations.</p>
+      </div>
+      <button onclick="hideJournal()" style="background:var(--ink); color:var(--cream); width:32px; height:32px; border-radius:50%; border:none; display:flex; align-items:center; justify-content:center; cursor:pointer; transition:transform 0.2s;">✖</button>
+    </div>
+    
+    <div id="journalList" style="flex:1; overflow-y:auto; padding: 24px 32px; display:flex; flex-direction:column; gap:16px;">
+      </div>
+  </div>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyBPAee36-KM273THg73LoSapxAGrpNesA4",
+  authDomain: "wayfarer-c0a1c.firebaseapp.com",
+  databaseURL: "https://wayfarer-c0a1c-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "wayfarer-c0a1c",
+  storageBucket: "wayfarer-c0a1c.firebasestorage.app",
+  messagingSenderId: "707566631709",
+  appId: "1:707566631709:web:a58cabfdf25110a2d4bff4",
+};
+
+if (!firebase.apps.length) {
+  firebase.initializeApp(firebaseConfig);
+}
+const auth = firebase.auth();
+const db = firebase.database();
+
+const API_BASE = 'http://localhost:8001'; 
+var map, markersGroup;
+
+/*auth.onAuthStateChanged((user) => {
+  if (user) {
+    document.getElementById('userDisplay').textContent = user.email ? user.email.split('@')[0] : 'Explorer';
+    localStorage.setItem('wayfarer_user', user.email);
+    loadSavedTripsFromDB(user.uid);
+  } else {
+    var localUser = localStorage.getItem('wayfarer_user');
+    if (localUser) {
+      document.getElementById('userDisplay').textContent = localUser.split('@')[0];
+    } else {
+      window.location.href = 'index.html';
+    }
+  }
+});*/
+auth.onAuthStateChanged((user) => {
+  // NEW: Check if the URL has a '?share=' tag in it
+  const isSharedLink = new URLSearchParams(window.location.search).has('share');
+
+  if (user) {
+    document.getElementById('userDisplay').textContent = user.email ? user.email.split('@')[0] : 'Explorer';
+    localStorage.setItem('wayfarer_user', user.email);
+    loadSavedTripsFromDB(user.uid);
+  } else {
+    var localUser = localStorage.getItem('wayfarer_user');
+    if (localUser) {
+      document.getElementById('userDisplay').textContent = localUser.split('@')[0];
+    } else if (!isSharedLink) {
+      // ONLY redirect to login if it is NOT a shared link
+      window.location.href = 'index.html';
+    }
+  }
+});
+
+(function initVisualsAndMap() {
+  var petalField = document.getElementById('petalField');
+  if (petalField) {
+    for (var i = 0; i < 12; i++) {
+      var p = document.createElement('span');
+      p.className = 'petal';
+      p.style.left = (Math.random() * 100) + '%';
+      p.style.setProperty('--drift', (Math.random() * 120 - 60) + 'px');
+      p.style.animationDuration = (9 + Math.random() * 8) + 's';
+      p.style.animationDelay = (Math.random() * 10) + 's';
+      petalField.appendChild(p);
+    }
+  }
+
+  map = L.map('mapContainer').setView([35.0116, 135.7681], 12);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+    maxZoom: 18
+  }).addTo(map);
+  markersGroup = L.featureGroup().addTo(map);
+})();
+
+function signOut() {
+  auth.signOut().then(() => {
+    localStorage.removeItem('wayfarer_user');
+    window.location.href = 'index.html';
+  }).catch(() => {
+    localStorage.removeItem('wayfarer_user');
+    window.location.href = 'index.html';
+  });
+}
+
+async function saveItineraryToDB(destination, days, budget, style, daysData) {
+  const currentUser = auth.currentUser;
+  if (!currentUser) return null;
+
+  const newTripRef = db.ref('users/' + currentUser.uid + '/itineraries').push();
+  try {
+    await newTripRef.set({
+      destination: destination,
+      durationDays: days,
+      budgetStyle: budget,
+      travelStyle: style,
+      schedule: daysData,
+      createdAt: firebase.database.ServerValue.TIMESTAMP,
+      isVisited: false // NEW: defaults to false when first generated
+    });
+    console.log("Trip saved to Realtime Database!");
+    return newTripRef.key; // Returns the ID so we can update it later
+  } catch (err) {
+    console.error("Error saving trip:", err);
+    return null;
+  }
+}
+
+function loadSavedTripsFromDB(userId) {
+  db.ref('users/' + userId + '/itineraries').limitToLast(1).once('value', (snapshot) => {
+    if (snapshot.exists()) {
+      console.log("Latest trip loaded from Realtime Database:", snapshot.val());
+    }
+  });
+}
+function fetchVisitedTrips() {
+  const currentUser = auth.currentUser;
+  if (!currentUser) return;
+
+  // 1. Point to the user's specific itineraries
+  const userTripsRef = db.ref('users/' + currentUser.uid + '/itineraries');
+
+  // 2. Filter for only the trips marked as visited
+  userTripsRef.orderByChild('isVisited').equalTo(true).once('value', (snapshot) => {
+    
+    if (snapshot.exists()) {
+      const trips = snapshot.val();
+      
+      // 3. Loop through and do something with them!
+      Object.keys(trips).forEach(tripId => {
+        const tripData = trips[tripId];
+        console.log(`You visited: ${tripData.destination} for ${tripData.durationDays} days!`);
+        
+        // *Future Step:* Instead of console.log, you would write code here 
+        // to create a visually appealing list or cards on the screen.
+      });
+
+    } else {
+      console.log("You haven't marked any trips as visited yet!");
+    }
+  });
+}
+
+async function fetchItineraryFromBackend({ destination, days, budget, travelStyle }) {
+  const res = await fetch(`${API_BASE}/api/generate-itinerary`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ destination, days, budget, travelStyle })
+  });
+
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody.details || errBody.error || `Backend returned ${res.status}`);
+  }
+  return res.json();
+}
+
+async function generateItinerary(e) {
+  e.preventDefault();
+
+  const dest   = document.getElementById('planDest').value || 'Kyoto, Japan';
+  const days   = parseInt(document.getElementById('planDays').value) || 3;
+  const budget = document.getElementById('planBudget').value;
+  const style  = document.getElementById('planStyle').value;
+
+  const container      = document.getElementById('itineraryContainer');
+  const heading        = document.getElementById('resultHeading');
+  const sub            = document.getElementById('resultSub');
+  const badge          = document.getElementById('resultBadge');
+  const mapPlaceholder = document.getElementById('mapPlaceholder');
+  const submitBtn      = document.getElementById('submitBtn');
+
+  heading.textContent = dest + ' Route';
+  sub.textContent     = days + '-Day Plan • ' + style + ' • ' + budget;
+  badge.textContent   = 'Generating…';
+  submitBtn.disabled  = true;
+
+  container.innerHTML =
+    '<div style="text-align:center; padding: 40px; color: var(--ink-soft);">' +
+      'Crafting your ' + days + '-day plan for <strong>' + dest + '</strong>…' +
+    '</div>';
+
+  markersGroup.clearLayers();
+
+  try {
+    const itinerary = await fetchItineraryFromBackend({
+      destination: dest,
+      days,
+      budget,
+      travelStyle: style
+    });
+
+    if (!itinerary || !Array.isArray(itinerary.days) || itinerary.days.length === 0) {
+      throw new Error('Empty itinerary returned by backend');
+    }
+
+    if (mapPlaceholder) mapPlaceholder.style.display = 'none';
+    setTimeout(function () { map.invalidateSize(); }, 200);
+
+    container.innerHTML = '';
+    const bounds = [];
+
+    itinerary.days.forEach(function (dayObj) {
+      const dayNum = dayObj.day;
+      const morning   = dayObj.morning;
+      const afternoon = dayObj.afternoon;
+      const evening   = dayObj.evening;
+
+      const card = document.createElement('div');
+      card.className = 'day-card';
+      card.innerHTML = `
+        <div class="day-card__header">
+          <div class="day-card__title">Day ${dayNum}: ${dayObj.title || style + ' Exploration'}</div>
+          <span class="day-card__pill">Day ${dayNum}</span>
+        </div>
+        <div class="day-card__slots">
+          <div class="slot-item" onclick="panToSpot(${morning.lat}, ${morning.lng})">
+            <strong>Morning:</strong>
+            <span><em>${morning.placeName}</em> — ${morning.description}</span>
+          </div>
+          <div class="slot-item" onclick="panToSpot(${afternoon.lat}, ${afternoon.lng})">
+            <strong>Afternoon:</strong>
+            <span><em>${afternoon.placeName}</em> — ${afternoon.description}</span>
+          </div>
+          <div class="slot-item" onclick="panToSpot(${evening.lat}, ${evening.lng})">
+            <strong>Evening:</strong>
+            <span><em>${evening.placeName}</em> — ${evening.description}</span>
+          </div>
+        </div>
+      `;
+      container.appendChild(card);
+
+      [
+        { label: 'Morning',   spot: morning },
+        { label: 'Afternoon', spot: afternoon },
+        { label: 'Evening',   spot: evening },
+      ].forEach(function ({ label, spot }) {
+        const marker = L.marker([spot.lat, spot.lng])
+          .bindPopup('<b>' + spot.placeName + '</b><br>Day ' + dayNum + ' — ' + label);
+        markersGroup.addLayer(marker);
+        bounds.push([spot.lat, spot.lng]);
+      });
+    });
+
+    if (bounds.length > 0) {
+      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 14 });
+    }
+
+    badge.textContent = 'AI Curated';
+const scheduleForDb = itinerary.days.map(function (d) {
+      return {
+        day: d.day,
+        activities: { morning: d.morning, afternoon: d.afternoon, evening: d.evening }
+      };
+    });
+    
+    // NEW: Wait for the save and grab the Trip ID
+    const tripId = await saveItineraryToDB(dest, days, budget, style, scheduleForDb);
+    
+    /*if (tripId) {
+      // NEW: Inject the Mark as Visited button right next to the "AI Curated" badge
+      badge.innerHTML = `AI Curated 
+        <button onclick="markTripAsVisited('${tripId}', this)" 
+        style="margin-left:12px; padding:4px 12px; border-radius:100px; border:none; background:var(--gold); color:var(--ink); font-weight:700; font-size: 11px; cursor:pointer; transition: 0.2s;">
+        Mark as Visited ✓
+        </button>`;
+    }*/
+    if (tripId) {
+      // Inject the Share and Visited buttons right next to the "AI Curated" badge
+      badge.innerHTML = `AI Curated 
+        <button onclick="shareTrip('${tripId}', this)" 
+        style="margin-left:12px; padding:4px 12px; border-radius:100px; border:1px solid var(--gold); background:transparent; color:var(--gold); font-weight:700; font-size: 11px; cursor:pointer; transition: 0.2s;">
+        Share 🔗
+        </button>
+        <button onclick="markTripAsVisited('${tripId}', this)" 
+        style="margin-left:8px; padding:4px 12px; border-radius:100px; border:none; background:var(--gold); color:var(--ink); font-weight:700; font-size: 11px; cursor:pointer; transition: 0.2s;">
+        Mark as Visited ✓
+        </button>`;
+    }
+
+  } catch (err) {
+    console.error('Itinerary generation failed:', err);
+    badge.textContent = 'Error';
+    container.innerHTML =
+      '<div style="text-align:center; padding: 40px; color: #b23a48;">' +
+        '<strong>Could not build your itinerary.</strong><br>' +
+        '<span style="font-size:12px;">' + (err.message || 'Unknown error. Make sure your server.js is running on Port 8001.') + '</span>' +
+      '</div>';
+  } finally {
+    submitBtn.disabled = false;
+  }
+}
+
+window.panToSpot = function (lat, lng) {
+  if (typeof lat !== 'number' || typeof lng !== 'number') return;
+  map.flyTo([lat, lng], 14, { duration: 1.2 });
+};
+window.markTripAsVisited = function(tripId, btnElement) {
+  const currentUser = auth.currentUser;
+  if (!currentUser) return;
+
+  // Update only the isVisited flag in Firebase
+  db.ref('users/' + currentUser.uid + '/itineraries/' + tripId).update({
+    isVisited: true
+  }).then(() => {
+    // Give satisfying UI feedback
+    btnElement.textContent = '✅ Visited';
+    btnElement.style.background = '#34A853'; // Google Green
+    btnElement.style.color = '#fff';
+    btnElement.disabled = true;
+  }).catch(err => console.error(err));
+};
+window.showJournal = function() {
+  // Show overlay, then trigger the sidebar slide-in animation
+  document.getElementById('journalOverlay').style.display = 'block';
+  setTimeout(() => {
+    document.getElementById('journalSidebar').style.right = '0';
+  }, 10);
+  
+  const list = document.getElementById('journalList');
+  list.innerHTML = '<div style="text-align:center; padding:40px; color:var(--ink-soft); font-size: 14px;">Fetching your adventures...</div>';
+  
+  const currentUser = auth.currentUser;
+  if (!currentUser) return;
+
+  // Ask Firebase ONLY for trips where isVisited is true
+  db.ref('users/' + currentUser.uid + '/itineraries')
+    .orderByChild('isVisited').equalTo(true)
+    .once('value', (snapshot) => {
+      list.innerHTML = ''; 
+
+      if (snapshot.exists()) {
+        const trips = snapshot.val();
+        
+        // Loop through the data and build premium cards
+        Object.keys(trips).reverse().forEach(tripId => {
+          const t = trips[tripId];
+          list.innerHTML += `
+            <div class="day-card" style="padding:20px; border-radius: 16px; border: 1px solid rgba(36,29,51,.08); background:#fff; position:relative; overflow:hidden;">
+              <div style="position:absolute; left:0; top:0; bottom:0; width:4px; background:var(--gold);"></div>
+              <div class="day-card__title" style="font-size:17px; margin-bottom:6px;">📍 ${t.destination}</div>
+              <div style="font-size:13px; color:var(--ink-soft); line-height:1.5;">
+                <strong style="color:var(--ink);">${t.durationDays} Days</strong><br>
+                ${t.travelStyle} <br>
+                <span style="display:inline-block; margin-top:10px; font-family:var(--font-mono); font-size:10.5px; background:rgba(52, 168, 83, 0.1); color:#34A853; padding:4px 8px; border-radius:4px; font-weight:700; letter-spacing: 0.05em;">COMPLETED</span>
+              </div>
+            </div>
+          `;
+        });
+      } else {
+        // Empty state UI
+        list.innerHTML = `
+          <div style="text-align:center; padding:40px 20px; color:var(--ink-soft);">
+            <div style="font-size:48px; margin-bottom:16px;">🗺️</div>
+            <div style="font-size:15px; font-weight:600; color:var(--ink); margin-bottom:8px;">No trips yet</div>
+            <div style="font-size:13.5px; line-height:1.5;">Generate an itinerary and click "Mark as Visited" to start your journal.</div>
+          </div>`;
+      }
+    });
+};
+
+// Function to smoothly slide the sidebar back out
+window.hideJournal = function() {
+  document.getElementById('journalSidebar').style.right = '-420px';
+  setTimeout(() => {
+    document.getElementById('journalOverlay').style.display = 'none';
+  }, 400); 
+};
+// --- SHARING LOGIC ---
+
+// 1. Create the share link and copy to clipboard
+window.shareTrip = function(tripId, btnElement) {
+  const currentUser = auth.currentUser;
+  if (!currentUser) return;
+
+  btnElement.textContent = 'Generating...';
+
+  // Fetch your private trip
+  db.ref('users/' + currentUser.uid + '/itineraries/' + tripId).once('value')
+    .then(snapshot => {
+      if (!snapshot.exists()) return;
+      const tripData = snapshot.val();
+
+      // Push a copy to the public 'shared' node
+      const sharedRef = db.ref('shared').push();
+      return sharedRef.set(tripData).then(() => sharedRef.key);
+    })
+    .then(sharedKey => {
+      // Create the URL and copy it
+      const shareUrl = window.location.origin + window.location.pathname + '?share=' + sharedKey;
+      
+      navigator.clipboard.writeText(shareUrl).then(() => {
+        btnElement.textContent = 'Link Copied! 📋';
+        btnElement.style.background = 'var(--gold)';
+        btnElement.style.color = 'var(--ink)';
+        
+        // Reset button after 3 seconds
+        setTimeout(() => {
+          btnElement.innerHTML = 'Share 🔗';
+          btnElement.style.background = 'transparent';
+          btnElement.style.color = 'var(--gold)';
+        }, 3000);
+      });
+    })
+    .catch(err => console.error('Share error:', err));
+};
+
+// 2. Check if a friend is opening a shared link
+window.addEventListener('DOMContentLoaded', () => {
+  setTimeout(() => { // Small delay to let Firebase initialize
+    const params = new URLSearchParams(window.location.search);
+    const shareId = params.get('share');
+
+    if (shareId) {
+      // Hide the planner form so the friend just sees a beautiful full-screen map and itinerary
+      document.querySelector('.planner-grid').style.gridTemplateColumns = '1fr'; 
+      document.querySelector('.planner-grid').firstElementChild.style.display = 'none'; 
+      
+      const container = document.getElementById('itineraryContainer');
+      const heading = document.getElementById('resultHeading');
+      const sub = document.getElementById('resultSub');
+      const badge = document.getElementById('resultBadge');
+      
+      heading.textContent = 'Loading Shared Trip...';
+      badge.textContent = 'Shared by a Friend';
+      container.innerHTML = '<div style="text-align:center; padding: 40px; color: var(--ink-soft);">Opening itinerary...</div>';
+
+      // Fetch the public trip
+      db.ref('shared/' + shareId).once('value').then(snapshot => {
+        if(!snapshot.exists()) {
+           container.innerHTML = '<div style="text-align:center; padding: 40px; color: var(--rose);">Trip not found or link expired.</div>';
+           return;
+        }
+        
+        const itinerary = snapshot.val();
+        heading.textContent = itinerary.destination + ' Route';
+        sub.textContent = itinerary.durationDays + '-Day Plan • ' + itinerary.travelStyle;
+        container.innerHTML = '';
+        
+        document.getElementById('mapPlaceholder').style.display = 'none';
+        map.invalidateSize();
+        markersGroup.clearLayers();
+        const bounds = [];
+
+        // Render the cards just like a normal generation
+        itinerary.schedule.forEach(dayObj => {
+          const act = dayObj.activities;
+          const card = document.createElement('div');
+          card.className = 'day-card';
+          card.innerHTML = `
+            <div class="day-card__header">
+              <div class="day-card__title">Day ${dayObj.day}</div>
+              <span class="day-card__pill">Day ${dayObj.day}</span>
+            </div>
+            <div class="day-card__slots">
+              <div class="slot-item" onclick="panToSpot(${act.morning.lat}, ${act.morning.lng})"><strong>Morning:</strong> <span><em>${act.morning.placeName}</em> — ${act.morning.description}</span></div>
+              <div class="slot-item" onclick="panToSpot(${act.afternoon.lat}, ${act.afternoon.lng})"><strong>Afternoon:</strong> <span><em>${act.afternoon.placeName}</em> — ${act.afternoon.description}</span></div>
+              <div class="slot-item" onclick="panToSpot(${act.evening.lat}, ${act.evening.lng})"><strong>Evening:</strong> <span><em>${act.evening.placeName}</em> — ${act.evening.description}</span></div>
+            </div>`;
+          container.appendChild(card);
+
+          [act.morning, act.afternoon, act.evening].forEach(spot => {
+            const marker = L.marker([spot.lat, spot.lng]).bindPopup('<b>' + spot.placeName + '</b>');
+            markersGroup.addLayer(marker);
+            bounds.push([spot.lat, spot.lng]);
+          });
+        });
+        
+        if (bounds.length > 0) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 14 });
+      });
+    }
+  }, 500);
+});
+</script>
+</body>
+</html>

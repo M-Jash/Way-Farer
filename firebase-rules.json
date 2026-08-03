@@ -1,0 +1,49 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "shared": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        "profile": {
+          ".validate": "newData.hasChildren(['email','createdAt'])",
+          "email": { ".validate": "newData.isString() && newData.val().matches(/^[^@]+@[^@]+\\.[^@]+$/)" },
+          "displayName": { ".validate": "newData.isString() && newData.val().length <= 60" },
+          "createdAt": { ".validate": "newData.isNumber()" },
+          "$other": { ".validate": false }
+        },
+        "itineraries": {
+          "$tripId": {
+            ".validate": "newData.hasChildren(['destination','durationDays','budgetStyle','travelStyle','schedule','createdAt'])",
+            "destination": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120" },
+            "durationDays": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 14" },
+            "budgetStyle": { ".validate": "newData.isString() && newData.val().length <= 60" },
+            "travelStyle": { ".validate": "newData.isString() && newData.val().length <= 60" },
+            "createdAt": { ".validate": "newData.isNumber()" },
+            "isVisited": { ".validate": "newData.isBoolean()" },
+            "schedule": {
+              "$dayId": {
+                ".validate": "newData.hasChildren(['day','activities'])",
+                "day": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 14" },
+                "activities": {
+                  ".validate": "newData.hasChildren(['morning','afternoon','evening'])",
+                  "morning": { ".validate": "newData.hasChildren(['description','placeName','lat','lng'])" },
+                  "afternoon": { ".validate": "newData.hasChildren(['description','placeName','lat','lng'])" },
+                  "evening": { ".validate": "newData.hasChildren(['description','placeName','lat','lng'])" },
+                  "$other": { ".validate": false }
+                },
+                "$other": { ".validate": false }
+              }
+            },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    }
+  }
+}
